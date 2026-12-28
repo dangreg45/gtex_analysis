@@ -330,12 +330,6 @@ saveRDS(list(res = res_out,
         file.path("data", "processed", paste0("deseq2_output_", file_tag, ".rds")))
 ```
 
-Fitted DESeq2 object. Only saved for the all-donor run (it is large and only `deseq2-sex_check.qmd` uses it).
-
-```{r}
-if (is.null(subgroup)) saveRDS(dds, file.path("data", "processed", paste0("deseq2_dds_", file_tag, ".rds")))
-```
-
 # Transformations for clustering and PCA
 
 ## Variance stabilizing transformation
