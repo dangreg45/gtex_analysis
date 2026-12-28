@@ -1,0 +1,3 @@
+"Enrichment FDR","nGenes","Pathway Genes","Fold Enrichment","Pathway","URL","Genes"
+0.0374901196128349,2,10,101.583333333333,"GO:0070573 Metallodipeptidase activity "," https://amigo.geneontology.org/amigo/term/GO:0070573","ACE DPEP2"
+0.0695325435750506,2,18,54.1777777777778,"GO:0016805 Dipeptidase activity "," https://amigo.geneontology.org/amigo/term/GO:0016805","DPEP2 ACE"

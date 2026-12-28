@@ -78,8 +78,6 @@ round(sapply(lfc, function(x) c(n = length(x), median = median(x), sapply(bands,
 
 # Gene lists for ShinyGO
 
-For each band: genes higher in the target, genes higher in the reference, and both directions together ("both" = -max to +max). Plus the background (every tested gene that passes the base mean filter). Ensembl IDs with the version suffix stripped ("ENSG00000302013.1" -\> "ENSG00000302013"), one per line, ready to paste into ShinyGO.
-
 ```{r}
 strip_version <- function(x) unique(sub("\\..*$", "", x))
 

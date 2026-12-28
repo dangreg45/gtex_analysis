@@ -1,0 +1,7 @@
+"Enrichment FDR","nGenes","Pathway Genes","Fold Enrichment","Pathway","URL","Genes"
+0.00176929569569622,17,370,3.50442282176028,"Path:hsa04080 Neuroactive ligand-receptor interaction","https://www.genome.jp/kegg-bin/show_pathway?hsa04080 ","LPAR6 NMUR1 CYSLTR1 NMU CHRM2 GRIN3A CRH ADRA2A GLRA2 PRLHR GRIK1 GRIK4 NR3C1 GRM3 PNOC SST VIP"
+0.0909100872871515,10,199,3.18801802526756,"Path:hsa04082 Neuroactive ligand signaling","https://www.genome.jp/kegg-bin/show_pathway?hsa04082 ","CHRM2 GRIN3A ADRA2A GNAO1 GNG4 GRIK1 GRIK4 GRM3 PNOC P2RY12"
+0.0909100872871515,4,38,8.77342560553633,"Path:hsa05340 Primary immunodeficiency","https://www.genome.jp/kegg-bin/show_pathway?hsa05340 ","TNFRSF13C BLNK RFX5 ZAP70"
+0.137634196176898,5,100,5.27249134948097,"Path:hsa04061 Viral protein interaction with cytokine and cytokine receptor","https://www.genome.jp/kegg-bin/show_pathway?hsa04061 ","CX3CR1 IL2RB CCL5 CXCL12 TNFSF10"
+0.139473231578188,9,219,3.00917798970377,"Path:hsa04081 Hormone signaling","https://www.genome.jp/kegg-bin/show_pathway?hsa04081 ","CRH ADRA2A GNAO1 GNG4 PRLHR PNOC PTHLH SST VIP"
+0.145931586309581,3,20,9.13898500576701,"Path:hsa00100 Steroid biosynthesis","https://www.genome.jp/kegg-bin/show_pathway?hsa00100 ","CYP24A1 SQLE TM7SF2"

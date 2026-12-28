@@ -93,6 +93,28 @@ volcano()
 dev.off()
 ```
 
+## Presentation version
+
+The volcano for the final deck, in plain base R. x is the percent difference (2\^log2FC - 1). Colours are from the `final_presentation` Google Slides theme. Most labels sit above their point; `lab_pos` moves the few that would overlap (1 = below, 2 = left).
+
+```{r}
+cand$pct <- 100 * (2^cand$log2FoldChange - 1)
+range(abs(cand$pct[hit])) # size of the changes, quoted on the slide as "6–19%"
+up_col <- "#E46962" # theme coral
+down_col <- "#4F7CAC" # theme blue
+lab_pos <- c(VCAN = 2, SRGN = 2, ERAP1 = 2, IL1R2 = 1)
+pos <- ifelse(cand$symbol[hit] %in% names(lab_pos), lab_pos[cand$symbol[hit]], 3)
+
+png(file.path(out_dir, "marker_volcano_deck.png"), width = 5, height = 3.6, units = "in", res = 300) # about the size it is shown on the slide
+par(las = 1, mar = c(4, 4, 2.5, 1), cex.main = 1.1)
+plot(cand$pct, -log10(cand$padj), pch = 19, col = ifelse(!hit, "grey70", ifelse(cand$pct > 0, up_col, down_col)), xlim = c(-25, 25), ylim = c(0, 3.5),
+     xlab = "Difference in PTSD vs no PTSD (%)", ylab = "-log10(padj)", main = paste(sum(hit), "of", nrow(cand), "blood proteins differ with PTSD"))
+abline(h = -log10(alpha), lty = 2)
+text(cand$pct[hit], -log10(cand$padj[hit]), cand$symbol[hit], pos = pos, cex = 0.75)
+legend("topright", c("Higher in PTSD", "Lower in PTSD", paste("padj =", alpha)), pch = c(19, 19, NA), lty = c(NA, NA, 2), col = c(up_col, down_col, "black"), bty = "n", cex = 0.75)
+dev.off()
+```
+
 # Reference sets
 
 Same sets as `deseq2-gene_lists.qmd`.

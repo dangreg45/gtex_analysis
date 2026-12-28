@@ -1,0 +1,339 @@
+# Intro
+
+Step 4 of blood marker approach. For each identified marker, find cortex genes that are correlated with them.
+
+## Method
+
+GD-CAT ([Zhou 2024](https://elifesciences.org/articles/88863)) is used as the baseline, specifically the code available [here](https://github.com/mingqizh/GD-CAT). Correlate one gene in one tissue with every gene in another tissue. Biweight midcorrelation (bicor) was determined to be better for this approach. Then q-values are used to determine valid partners.
+
+W/in GTEx, I decided to sue age, sex, and hardy scale as covariates. The residuals are also correlated.
+
+Blood genes inside the cortex are also accounted/explored using a hemoglobin score of HBB, HBA1, HBA2, and HBD ([Niuewhenhuis 2024](https://www.laboratoryinvestigation.org/article/S0023-6837(24)01747-1/fulltext)). A search suggests that neurons also make some hemoglobin so this score has some small error associated with it.
+
+# Settings
+
+Program is input-blind outside of these settings.
+
+```{r}
+# Step 3 markers: "Changes with PTSD" rows of the marker table from blood_markers.qmd
+markers_file <- "results/blood_markers/marker_table.csv"
+markers <- NULL # or gene symbols to override the file, e.g. c("S100A8", "S100A12", "LCN2") (used to test the code)
+
+input_file <- "data/processed/deseq_input_blood_vs_cortex.rds" # paired blood + cortex counts
+blood_level <- "Whole Blood"
+tissue_level <- "Brain - Cortex"
+
+# Adjusted for in both tissues. Donor-level: AGE, SEX, DTHHRDY.
+covariates <- c("AGE", "SEX", "DTHHRDY")
+factor_covariates <- c("AGE", "SEX", "DTHHRDY") # treated as categories, the rest as numbers
+
+# Blood left inside the cortex sample (Nieuwenhuis et al. 2024 hemoglobin score). NULL = off
+blood_content_genes <- c("HBB", "HBA1", "HBA2", "HBD")
+hb_tag <- if (is.null(blood_content_genes)) "nohb" else "hb" # added to ShinyGO file names so on/off runs don't overwrite each other
+
+alpha <- 0.05 # q-value (BH-adjusted p) cutoff for partners, within each marker. GD-CAT used 0.1; 0.05 matches the rest of the project
+min_base_mean <- 100 # marker must be expressed in GTEx blood (same cutoff as Step 3)
+min_count <- 10 # prefilter -> reads a sample needs for a gene to count as expressed in it
+min_frac <- 0.5 # prefilter -> keep cortex genes expressed in >= this fraction of cortex samples
+
+sample_attr_file <- "data/raw/GTEx_Analysis_v11_Annotations_SampleAttributesDS.txt"
+out_dir <- "results/cortex_partners"
+shinygo_dir <- "results/shinygo/input" # read by shinygo_download.py
+min_list <- 20 # partner lists shorter than this are too small for ShinyGO and skipped
+```
+
+# Load packages
+
+```{r}
+library(DESeq2)
+library(data.table)
+library(readxl)
+```
+
+# Import data
+
+```{r}
+inp <- readRDS(input_file)
+genes <- inp$genes # Name = Ensembl ID, Description = gene symbol
+coldata <- inp$coldata
+
+# Sample-level covariates come from the GTEx sample attributes
+sa <- fread(sample_attr_file, select = c("SAMPID", "SMRIN", "SMTSISCH"))
+coldata <- merge(coldata, sa, by = "SAMPID", all.x = TRUE, sort = FALSE)
+
+# Drop donors missing any covariate in either tissue (DTHHRDY can be NA)
+bad <- unique(coldata$SUBJID[!complete.cases(coldata[, covariates])])
+if (length(bad) > 0) message("Dropping ", length(bad), " donors with missing covariates")
+coldata <- coldata[!coldata$SUBJID %in% bad, ]
+
+# One row per donor in each tissue, in the same donor order
+blood_cd <- coldata[coldata$tissue == blood_level, ]
+cortex_cd <- coldata[coldata$tissue == tissue_level, ]
+donors <- intersect(blood_cd$SUBJID, cortex_cd$SUBJID)
+blood_cd <- blood_cd[match(donors, blood_cd$SUBJID), ]
+cortex_cd <- cortex_cd[match(donors, cortex_cd$SUBJID), ]
+
+blood_counts <- inp$counts[, blood_cd$SAMPID]
+cortex_counts <- inp$counts[, cortex_cd$SAMPID]
+
+length(donors)
+```
+
+# Markers in GTEx blood
+
+Match symbols to Ensembl IDs, then check each marker is expressed in GTEx blood.
+
+```{r}
+if (is.null(markers)) {
+  mt <- read.csv(markers_file)
+  markers <- mt$symbol[mt$label == "Changes with PTSD"]
+}
+markers
+
+marker_ids <- genes$Name[match(markers, genes$Description)]
+setdiff(markers, genes$Description) # symbols not found (should be empty)
+
+blood_norm <- t(t(blood_counts) / estimateSizeFactorsForMatrix(blood_counts))
+marker_check <- data.frame(marker = markers, gene_id = marker_ids,
+                           blood_base_mean = round(rowMeans(blood_norm)[marker_ids]))
+marker_check$expressed <- !is.na(marker_check$blood_base_mean) & marker_check$blood_base_mean >= min_base_mean
+marker_check
+
+marker_check <- marker_check[marker_check$expressed, ]
+```
+
+# Normalise
+
+Variance-stabilising transform, each tissue on its own. Blood keeps genes with any reads; cortex uses the same prefilter as `deseq2-analysis.qmd`.
+
+```{r}
+blood_counts <- blood_counts[rowSums(blood_counts) > 0, ]
+cortex_counts <- cortex_counts[rowSums(cortex_counts >= min_count) >= min_frac * ncol(cortex_counts), ]
+
+blood_vst <- vst(blood_counts, blind = TRUE)
+cortex_vst <- vst(cortex_counts, blind = TRUE)
+```
+
+## Blood inside the cortex
+
+Hemoglobin score as in Nieuwenhuis et al. 2024: z-score each hemoglobin gene across cortex samples, then average. Added as a cortex covariate below. Hemoglobin genes that fail the cortex prefilter are skipped.
+
+```{r}
+hb_ids <- intersect(genes$Name[genes$Description %in% blood_content_genes], rownames(cortex_vst))
+genes$Description[match(hb_ids, genes$Name)] # hemoglobin genes used
+hb_score <- colMeans(t(scale(t(cortex_vst[hb_ids, , drop = FALSE]))))
+
+dim(cortex_vst) # cortex genes tested
+```
+
+# Remove covariates
+
+Fit each gene on the covariates and keep the residuals. The cortex also gets the hemoglobin score.
+
+```{r}
+covariate_matrix <- function(cd) {
+  cd <- as.data.frame(cd)[, covariates]
+  for (v in factor_covariates) cd[[v]] <- factor(cd[[v]])
+  model.matrix(reformulate(covariates), data = cd)
+}
+
+residualise <- function(expr, X) {
+  t(qr.resid(qr(X), t(expr))) # genes in rows, donors in columns
+}
+
+blood_X <- covariate_matrix(blood_cd)
+cortex_X <- covariate_matrix(cortex_cd)
+if (length(hb_ids) > 0) cortex_X <- cbind(cortex_X, hb_score)
+
+blood_res <- residualise(blood_vst[marker_check$gene_id, , drop = FALSE], blood_X)
+cortex_res <- residualise(cortex_vst, cortex_X)
+```
+
+# Correlate
+
+```{r}
+r <- WGCNA::bicor(t(blood_res), t(cortex_res)) # markers in rows, cortex genes in columns
+n_eff <- length(donors) - (max(ncol(blood_X), ncol(cortex_X)) - 1) # donors minus covariate columns
+p <- WGCNA::corPvalueStudent(r, n_eff)
+
+# as.vector() reads the matrix column by column, so markers repeat fastest
+pairs <- data.frame(marker = rep(marker_check$marker[match(rownames(r), marker_check$gene_id)], times = ncol(r)),
+                    cortex_gene_id = rep(colnames(r), each = nrow(r)),
+                    bicor = as.vector(r),
+                    pvalue = as.vector(p))
+pairs$cortex_symbol <- genes$Description[match(pairs$cortex_gene_id, genes$Name)]
+pairs$qvalue <- ave(pairs$pvalue, pairs$marker, FUN = function(x) p.adjust(x, method = "BH")) # within each marker
+pairs <- pairs[order(pairs$pvalue), ]
+
+n_eff
+head(pairs, 20)
+```
+
+## Partners per marker
+
+```{r}
+partners <- pairs[pairs$qvalue < alpha, ]
+table(factor(partners$marker, levels = marker_check$marker), ifelse(partners$bicor > 0, "up", "down"))
+```
+
+## Strongest pair per marker
+
+Each point is a donor, after removing the covariates. Markers with no partners are skipped.
+
+```{r}
+for (m in unique(partners$marker)) {
+  top <- partners[partners$marker == m, ][1, ]
+  x <- blood_res[marker_check$gene_id[marker_check$marker == m], ]
+  y <- cortex_res[top$cortex_gene_id, ]
+  fit <- lm(y ~ x)
+  plot(x, y, pch = 19, cex = 0.6,
+       xlab = paste(m, "in blood (residual)"), ylab = paste(top$cortex_symbol, "in cortex (residual)"),
+       main = paste0(m, " vs ", top$cortex_symbol, "\nR^2 = ", round(summary(fit)$r.squared, 2), ", padj = ", signif(top$qvalue, 2)))
+  abline(fit, lty = 2)
+}
+```
+
+## Presentation figures
+
+```{r}
+accent <- "#E46962" # theme coral
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+```
+
+### Main result: all markers vs stress-hormone genes
+
+```{r}
+stress_genes <- c("FKBP5", "TSC22D3", "ZBTB16", "KLF9")
+n_linked <- table(factor(partners$marker, levels = unique(pairs$marker))) # markers with no partners count as 0
+marker_order <- names(sort(n_linked, decreasing = TRUE))
+sp <- pairs[pairs$cortex_symbol %in% stress_genes, ]
+stopifnot(!anyDuplicated(sp[, c("marker", "cortex_symbol")])) # one cortex gene per symbol
+stress_q <- tapply(sp$qvalue, list(factor(sp$cortex_symbol, stress_genes), factor(sp$marker, marker_order)), identity)
+stress_ids <- setNames(sp$cortex_gene_id[match(stress_genes, sp$cortex_symbol)], stress_genes)
+stress_r2 <- sapply(marker_order, function(m) {
+  x <- blood_res[marker_check$gene_id[marker_check$marker == m], ]
+  sapply(stress_ids, function(id) cor(x, cortex_res[id, ])^2)
+}) # rows = stress genes, columns = markers
+n_linked[marker_order]
+round(stress_r2, 2)
+colSums(stress_q < alpha) # stress genes tracked by each marker
+
+counts <- as.numeric(n_linked[marker_order])
+
+# A: linked brain genes per marker
+png(file.path(out_dir, paste0("linked_genes_by_marker_", hb_tag, ".png")), width = 6, height = 2.4, units = "in", res = 300) # about the size it is shown on the slide, so text stays readable
+par(las = 1, mar = c(2, 5, 2.5, 1), mgp = c(3.5, 0.7, 0))
+mid <- barplot(counts, col = accent, border = NA, ylim = c(0, 2000), ylab = "Linked brain genes", main = "A. Brain genes linked to each blood marker")
+text(mid, counts, counts, pos = 3, cex = 0.8)
+mtext(marker_order, side = 1, at = mid, line = 0.5, cex = 0.8) # mtext, not axis(), so no name is dropped for crowding
+dev.off()
+
+# B: R² with stress-hormone genes
+n <- length(stress_genes)
+png(file.path(out_dir, paste0("stress_genes_by_marker_", hb_tag, ".png")), width = 6, height = 2.6, units = "in", res = 300)
+par(las = 1, mar = c(4.2, 5, 2.5, 1))
+image(seq_along(marker_order), 1:n, t(stress_r2[n:1, ]), zlim = c(0, max(stress_r2)), col = colorRampPalette(c("white", accent))(50), axes = FALSE, xlab = "", ylab = "", main = "B. R² with stress-hormone genes in brain")
+text(col(stress_r2), (n:1)[row(stress_r2)], paste0(sprintf("%.2f", stress_r2), ifelse(stress_q < alpha, "*", "")), cex = 0.8)
+mtext(marker_order, side = 1, at = seq_along(marker_order), line = 0.5, cex = 0.8)
+axis(2, at = n:1, labels = stress_genes, tick = FALSE, cex.axis = 0.8)
+box()
+mtext("R² = share of the brain gene's variation explained by the blood marker", side = 1, line = 2, cex = 0.8)
+mtext(paste0("* padj < ", alpha), side = 1, line = 3, cex = 0.8)
+dev.off()
+```
+
+### Immune processes
+
+```{r}
+go <- read.csv("results/shinygo/output/shinygo_cortex_partners_hb_IL1R2_lfc0_bm0_up_in_high_IL1R2_GOBP_all.csv", check.names = FALSE)
+go$Pathway <- trimws(sub("^GO:\\d+ ", "", go$Pathway))
+show <- c("Inflammatory response" = "Inflammation", "Response to cytokine" = "Cytokine\nresponse", "Defense response" = "Immune\ndefense")
+go <- go[match(names(show), go$Pathway), ]
+go[, c("Pathway", "nGenes", "Fold Enrichment", "Enrichment FDR")] # check the values
+n_up <- sum(partners$marker == "IL1R2" & partners$bicor > 0) # the gene list given to ShinyGO
+n_up
+
+fe <- go$`Fold Enrichment`
+png(file.path(out_dir, paste0("il1r2_immune_bars_", hb_tag, ".png")), width = 4, height = 4.5, units = "in", res = 300)
+par(las = 1, mar = c(5.5, 4, 4, 1))
+mid <- barplot(fe, names.arg = show, col = accent, border = NA, ylim = c(0, 3.5), cex.names = 0.9, ylab = "Fold enrichment", main = paste("C. Immune processes in the", n_up, "\nbrain genes that rise with IL1R2"))
+text(mid, fe, sprintf("%.1f", fe), pos = 3, cex = 0.9)
+abline(h = 1, lty = 2)
+mtext("Dashed line = chance (all brain genes tested)", side = 1, line = 4, cex = 0.8)
+dev.off()
+```
+
+# Reference sets
+
+Same sets as `deseq2-gene_lists.qmd`.
+
+```{r}
+mito <- read_excel("data/raw/Human.MitoCarta3.0.xls", sheet = "A Human MitoCarta3.0")$Symbol
+f <- "data/raw/autophagy_Bordi2021_MOESM1.xlsx"
+autophagy <- unlist(lapply(excel_sheets(f), function(sh) read_excel(f, sheet = sh, col_names = FALSE)[[1]])) # first column of every sheet; non-gene rows won't match a symbol
+reactome <- strsplit(readLines("data/raw/ReactomePathways.gmt"), "\t") # one line per pathway: name, ID, then its genes
+names(reactome) <- sapply(reactome, `[`, 1)
+metabolism <- reactome[["Metabolism"]][-(1:2)]
+sets <- list(Mitochondrial = mito, Autophagy = autophagy, Metabolism = metabolism)
+
+background <- genes$Description[match(rownames(cortex_vst), genes$Name)]
+
+set_tests <- do.call(rbind, lapply(marker_check$marker, function(m) {
+  hits <- unique(partners$cortex_symbol[partners$marker == m])
+  do.call(rbind, lapply(names(sets), function(s) {
+    in_set <- background %in% sets[[s]]
+    is_hit <- background %in% hits
+    data.frame(marker = m, set = s, partners = sum(is_hit), partners_in_set = sum(is_hit & in_set),
+               pct_partners = round(100 * mean(in_set[is_hit]), 1), pct_background = round(100 * mean(in_set), 1),
+               pvalue = if (sum(is_hit) > 0) fisher.test(table(is_hit, in_set))$p.value else NA)
+  }))
+}))
+set_tests$padj <- p.adjust(set_tests$pvalue, method = "BH")
+set_tests
+```
+
+Tag each partner with its sets.
+
+```{r}
+partners$sets <- sapply(partners$cortex_symbol, function(g) paste(names(sets)[sapply(sets, function(s) g %in% s)], collapse = ", "))
+head(partners, 20)
+```
+
+# Save
+
+```{r}
+dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+write.csv(pairs, file.path(out_dir, "all_pairs.csv"), row.names = FALSE)
+write.csv(partners, file.path(out_dir, "partners.csv"), row.names = FALSE)
+write.csv(set_tests, file.path(out_dir, "reference_sets.csv"), row.names = FALSE)
+write.csv(marker_check, file.path(out_dir, "markers_used.csv"), row.names = FALSE)
+
+writeLines(background, file.path(out_dir, paste0("shinygo_", hb_tag, "_background.txt")))
+for (m in unique(partners$marker)) {
+  for (dir in c("up", "down")) {
+    g <- partners$cortex_symbol[partners$marker == m & (partners$bicor > 0) == (dir == "up")]
+    if (length(g) > 0) writeLines(unique(g), file.path(out_dir, paste0("shinygo_", hb_tag, "_", m, "_", dir, ".txt")))
+  }
+}
+```
+
+## ShinyGO input
+
+Formatted for `shinygo_download.py`
+
+```{r}
+dir.create(shinygo_dir, recursive = TRUE, showWarnings = FALSE)
+for (m in unique(partners$marker)) {
+  tag <- paste0("shinygo_cortex_partners_", hb_tag, "_", m)
+  wrote <- FALSE
+  for (dir in c("high", "low")) {
+    g <- unique(partners$cortex_symbol[partners$marker == m & (partners$bicor > 0) == (dir == "high")])
+    if (length(g) >= min_list) {
+      writeLines(g, file.path(shinygo_dir, paste0(tag, "_lfc0_bm0_up_in_", dir, "_", m, ".txt")))
+      wrote <- TRUE
+    }
+  }
+  if (wrote) writeLines(background, file.path(shinygo_dir, paste0(tag, "_bm0_background.txt")))
+}
+list.files(shinygo_dir, pattern = "cortex_partners")
+```

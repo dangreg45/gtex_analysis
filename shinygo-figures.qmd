@@ -11,8 +11,8 @@ Plots of the ShinyGO results. Input is the "Results on all Pathways" files saved
 
 ```{r}
 out_dir <- "results/shinygo/output"
-comparison <- "Brain_Cortex_vs_Whole_Blood_under40"
-gene_list <- "lfc0-1.5_bm100_both" # band + direction, as in the file name
+comparison <- "cortex_partners_hb_IL1R2" #Brain_Cortex_vs_Whole_Blood_under40
+gene_list <- "lfc0_bm0_up_in_high_IL1R2" # band + direction, as in the file name
 database <- "GOBP" # KEGG, GOBP, GOCC, GOMF
 
 fdr_cutoff <- 0.05

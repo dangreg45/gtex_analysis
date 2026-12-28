@@ -1,0 +1,4 @@
+"Enrichment FDR","nGenes","Pathway Genes","Fold Enrichment","Pathway","URL","Genes"
+0.150729391138409,2,15,26.1933884297521,"Path:hsa00730 Thiamine metabolism","https://www.genome.jp/kegg-bin/show_pathway?hsa00730 ","AK5 ACP1"
+0.150729391138409,3,44,10.3394954327969,"Path:hsa03022 Basal transcription factors","https://www.genome.jp/kegg-bin/show_pathway?hsa03022 ","GTF2H1 TAF9 TBP"
+0.150729391138409,3,41,10.91391184573,"Path:hsa03440 Homologous recombination","https://www.genome.jp/kegg-bin/show_pathway?hsa03440 ","RAD51C BRCC3 PALB2"
