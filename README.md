@@ -5,13 +5,13 @@ Whole blood vs. sigmoid colon and whole blood vs. brain cortex differential GTEx
 For most of the analysis files I have tried to design them such that the changes in the settings block will automatically propogate throughout the entire program.
 
 Run order for each tissue:
-tissue_overlap-analysis.qmd
-deseq2-analysis.qmd
-deseq2-figures.qmd
-deseq2-gene_lists.qmd
-shinygo_download.py
-shinygo-figures.qmd
-shinygo-compare.qmd
+- tissue_overlap-analysis.qmd
+- deseq2-analysis.qmd
+- deseq2-figures.qmd
+- deseq2-gene_lists.qmd
+- shinygo_download.py
+- shinygo-figures.qmd
+- shinygo-compare.qmd
 
 brain_stress_hardy:
 - Imports raw counts
@@ -56,14 +56,14 @@ tissue_overlap-analysis.qmd:
 This analysis uses PTSD RNAseq data to identify candidate blood test markers for predicting stress information. Note that deseq2-analysis.qmd from above is used for the differential expression stage.
 
 Run order (uses cortex file tissue overlap):
-  hpa_secreted.qmd
-  ptsd_input.qmd
-  deseq2-analysis.qmd (PTSD settings)
-  blood_markers.qmd
-  marker_auc.qmd
-  cortex_partners.qmd
-  shinygo_download.py
-  shinygo-figures.qmd
+- hpa_secreted.qmd
+- ptsd_input.qmd
+- deseq2-analysis.qmd (PTSD settings)
+- blood_markers.qmd
+- marker_auc.qmd
+- cortex_partners.qmd
+- shinygo_download.py
+- shinygo-figures.qmd
 
 cortex_partners.qmd:
 - Correlate each candidate marker with every cortex gene across GTEx donors.
