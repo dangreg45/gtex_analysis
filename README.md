@@ -5,13 +5,13 @@ Whole blood vs. sigmoid colon and whole blood vs. brain cortex differential GTEx
 For most of the analysis files I have tried to design them such that the changes in the settings block will automatically propogate throughout the entire program.
 
 Run order for each tissue:
-  tissue_overlap-analysis.qmd
-  deseq2-analysis.qmd
-  deseq2-figures.qmd
-  deseq2-gene_lists.qmd
-  shinygo_download.py
-  shinygo-figures.qmd
-  shinygo-compare.qmd
+tissue_overlap-analysis.qmd
+deseq2-analysis.qmd
+deseq2-figures.qmd
+deseq2-gene_lists.qmd
+shinygo_download.py
+shinygo-figures.qmd
+shinygo-compare.qmd
 
 brain_stress_hardy:
 - Imports raw counts
